@@ -20,7 +20,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from steps import ingest, transcribe, edit
+from steps import ingest, transcribe, edit, energy
 
 ROOT = Path(__file__).resolve().parent
 
@@ -49,6 +49,12 @@ Editing rules (from retention research):
   short, return 1. Quality over quota.
 - hook_overlay: max 7 words, sentence case, no emoji, no hashtags. It appears as
   bold text at the top of the video for the first 4 seconds.
+- Each segment line shows [start-end|energy 0-1] — energy is real audio loudness
+  relative to that clip. High-energy moments (shouts, laughter, excitement) make
+  the best cold opens and payoffs. Do not open on a low-energy moment.
+- Re-hook every ~8 seconds: something must change (new speaker, new location,
+  punch line, reveal) or viewers swipe.
+- NEVER end with an outro or goodbye — end on the payoff beat itself.
 
 Return ONLY valid JSON, no markdown fences:
 {"shorts": [
@@ -68,23 +74,44 @@ def build_footage_brief(tx: dict) -> str:
         short = Path(fname).name
         lines.append(f"\n=== {short} ===")
         for s in segs:
-            lines.append(f"  [{s['start']:.1f}-{s['end']:.1f}] {s['text']}")
+            e = s.get("energy", 0)
+            lines.append(f"  [{s['start']:.1f}-{s['end']:.1f}|e{e:.2f}] {s['text']}")
     return "\n".join(lines)
 
 
-def ask_director(brief: str) -> dict:
-    if not shutil.which("claude"):
-        sys.exit("claude CLI not found — the director needs an LLM")
-    out = subprocess.run(["claude", "-p", PROMPT + brief], capture_output=True,
+REVIEW_PROMPT = """You are a ruthless short-form retention editor reviewing a junior
+editor's cut plan. The footage transcript and the plan are below. Fix every weakness:
+hooks that don't land in 1-3s, segments over 8s, arcs without a payoff, wasted moments
+with higher energy left unused, endings that trail off. Keep what works. Return the
+REVISED plan as the exact same JSON schema, nothing else.
+
+PLAN:
+{plan}
+
+FOOTAGE:
+{brief}
+"""
+
+
+def _ask_raw(prompt: str) -> dict | None:
+    out = subprocess.run(["claude", "-p", prompt], capture_output=True,
                          text=True, timeout=600)
     raw = out.stdout.strip()
-    # tolerate accidental fences
     if raw.startswith("```"):
         raw = raw.split("```")[1].lstrip("json").strip()
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        sys.exit(f"director returned non-JSON:\n{raw[:800]}")
+        return None
+
+
+def ask_director(brief: str) -> dict:
+    if not shutil.which("claude"):
+        sys.exit("claude CLI not found — the director needs an LLM")
+    plan = _ask_raw(PROMPT + brief)
+    if plan is None:
+        sys.exit("director returned non-JSON")
+    return plan
 
 
 def main() -> None:
@@ -98,7 +125,16 @@ def main() -> None:
 
     media = ingest.run(day)
     tx = transcribe.run(media, outbox, cfg["transcribe"])  # cached if already done
-    plan = ask_director(build_footage_brief(tx))
+    print("[director] listening: computing audio energy curves...")
+    energy.annotate_segments(tx)
+    brief = build_footage_brief(tx)
+    plan = ask_director(brief)
+    # self-review pass (the video-use pattern): the director critiques and
+    # revises its own plan once before anything renders.
+    print("[director] self-review pass...")
+    revised = _ask_raw(REVIEW_PROMPT.format(plan=json.dumps(plan), brief=brief))
+    if revised and revised.get("shorts"):
+        plan = revised
 
     (outbox / "director_plan.json").write_text(json.dumps(plan, indent=2))
     print(json.dumps(plan, indent=2))

@@ -245,6 +245,9 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
     vf = []
     if vertical:
         vf.append("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920")
+    if cfg.get("grade", True):
+        # reads as 'produced' on compressed phone footage: denoise -> contrast/sat -> sharpen
+        vf.append("hqdn3d=1.5:1.5:6:6,eq=contrast=1.06:saturation=1.14,unsharp=5:5:0.6")
     workdir = work or dst.parent
     w = 1080 if vertical else video_width(src)
     cap_y = "main_h*0.58" if vertical else "main_h-overlay_h-24"  # vertical: center safe zone

@@ -35,6 +35,7 @@ jump_cuts = true            # remove dead air inside segments (gaps > jump_cut_m
 jump_cut_max_gap = 0.6
 punch_in = true             # alternate subtle zoom between cuts so the frame never sits still
 punch_in_zoom = 1.12
+grade = true               # denoise + contrast/saturation + sharpen finishing pass
 
 [thumbnail]
 title = "ONBOARDING THE WORLD"
