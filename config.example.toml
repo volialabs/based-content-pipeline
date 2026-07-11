@@ -1,0 +1,43 @@
+# BASED Content Pipeline — copy to config.toml and edit.
+
+[folders]
+# Where you drop raw days of footage (each day = one subfolder, plus an
+# optional music/ subfolder inside it or at the top level for beds).
+inbox = "~/Movies/BASED/inbox"
+# Where finished work lands, mirrored by day-folder name.
+outbox = "~/Movies/BASED/outbox"
+
+[transcribe]
+model = "small"          # whisper model: tiny/base/small/medium (small = good speed/quality on M-series)
+language = "en"
+
+[select]
+# Words that mark a moment as interesting for YOUR content. Case-insensitive.
+keywords = [
+  "wallet", "phantom", "first time", "never", "crypto", "bitcoin", "solana",
+  "based", "no way", "let's go", "oh my", "free", "real",
+]
+shorts_per_hour = 12       # 1h of footage -> ~12 short clips
+short_seconds_min = 22
+short_seconds_max = 38
+mid_cuts = 2               # 2-3 medium videos per day
+mid_cut_minutes = 5
+max_cut_minutes = 18       # the single long daily cut
+
+[edit]
+vertical = true            # also render 9:16 versions of shorts
+burn_captions = true
+music_db_under_speech = -16   # music bed level relative to speech (ducked)
+hook_cold_open = true      # daily cut opens with the strongest 8s before going chronological
+
+[thumbnail]
+title = "ONBOARDING THE WORLD"
+brand = "@DevBasedSolana · $BASED"
+
+[tweet]
+# Standing receipts appended to drafts. Update as they grow — stale numbers
+# undercut the transparency brand.
+receipts = "46 states. 1,000+ onboarded face to face."
+handle = "@DevBasedSolana"
+# Path to a markdown voice guide; used when you pass --ai (requires `claude` CLI).
+voice_guide = "~/vault/memory/BASED_TWEET_VOICE_GUIDE.md"

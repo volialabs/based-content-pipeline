@@ -1,0 +1,7 @@
+config.toml
+output/
+__pycache__/
+.DS_Store
+*.pyc
+examples/*
+!examples/.gitkeep

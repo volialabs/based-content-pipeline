@@ -1,0 +1,14 @@
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/README.md","timestamp":1783756726597,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/LICENSE","timestamp":1783756731930,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/config.example.toml","timestamp":1783756840268,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/pipeline.py","timestamp":1783756855699,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/__init__.py","timestamp":1783756861012,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/ingest.py","timestamp":1783756888493,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/transcribe.py","timestamp":1783756896499,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/select.py","timestamp":1783756930341,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/edit.py","timestamp":1783756953903,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/docs/RESEARCH.md","timestamp":1783756958307,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/thumbnail.py","timestamp":1783756981412,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/steps/tweet.py","timestamp":1783756990180,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/watch.sh","timestamp":1783757000166,"sessionId":null}
+{"type":"edit","file":"/Users/neo/.openclaw/workspace/based-content-pipeline/.gitignore","timestamp":1783757005506,"sessionId":null}
