@@ -21,12 +21,27 @@ def ff(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed ({r.returncode}) on {args[-1]}:\n{r.stderr[-2000:]}")
 
 
+FILLERS = {"um", "uh", "erm", "uhm", "hmm", "mmm", "mm", "uh-huh", "mm-hmm"}
+
+
+def _is_filler(w: dict, fillers: set) -> bool:
+    return w["word"].lower().strip(".,!?…-") in fillers
+
+
 def tighten_ranges(segments: list[dict], ranges: list[dict],
-                   max_gap: float = 0.6, pad: float = 0.12) -> list[dict]:
+                   max_gap: float = 0.6, pad: float = 0.12,
+                   fillers: set | None = None) -> list[dict]:
     """Jump-cut silence WITHIN ranges: any gap between spoken words longer than
     max_gap gets cut out. This is the 'remove every pause' style that makes
-    edits feel produced instead of raw."""
+    edits feel produced instead of raw.
+
+    With fillers set, filler words ('um', 'uh', ...) are dropped from the word
+    stream too, and the hole they leave is cut at a much lower threshold (0.2s)
+    than plain silence — an 'um' should vanish even when the pause around it is
+    short. Sub-0.15s fillers stay: cutting them costs more (visible jump) than
+    it saves."""
     out = []
+    min_filler_cut = 0.2
     for r in ranges:
         words = [w for seg in segments if seg["file"] == r["file"]
                  for w in seg.get("words", [])
@@ -35,10 +50,27 @@ def tighten_ranges(segments: list[dict], ranges: list[dict],
             out.append(dict(r))
             continue
         words.sort(key=lambda w: w["start"])
+        dropped_spans = []
+        if fillers:
+            kept = []
+            for w in words:
+                if _is_filler(w, fillers) and w["end"] - w["start"] >= 0.15:
+                    dropped_spans.append((w["start"], w["end"]))
+                else:
+                    kept.append(w)
+            words = kept
+        if not words:
+            out.append(dict(r))
+            continue
+
+        def hole_has_filler(a: float, b: float) -> bool:
+            return any(fs < b and fe > a for fs, fe in dropped_spans)
+
         cur = {"file": r["file"], "start": max(r["start"], words[0]["start"] - pad),
                "end": words[0]["end"] + pad}
         for w in words[1:]:
-            if w["start"] - cur["end"] > max_gap:
+            gap = w["start"] - cur["end"]
+            if gap > max_gap or (gap > min_filler_cut and hole_has_filler(cur["end"], w["start"])):
                 out.append(cur)
                 cur = {"file": r["file"], "start": w["start"] - pad, "end": w["end"] + pad}
             else:
@@ -318,10 +350,26 @@ def run(media: dict, tx: dict, plan: dict, outbox: Path, cfg: dict) -> dict:
     music = media["music"]
     outputs = []
 
+    shot_bounds = {}
+    if cfg.get("shot_snap", True):
+        from steps import shots
+        used = sorted({r["file"] for group in
+                       ([plan["daily"]] + [m["ranges"] for m in plan["mids"]] +
+                        [[{"file": s["file"]}] for s in plan["shorts"]])
+                       for r in group})
+        shot_bounds = shots.load_cached(used, outbox / "shot_bounds.json",
+                                        float(cfg.get("scene_threshold", 0.30)))
+
     def render(ranges, name, folder=outbox, vertical=False, kinetic=False):
+        if shot_bounds:
+            from steps import shots
+            ranges = shots.snap_ranges(ranges, shot_bounds,
+                                       tol=float(cfg.get("shot_snap_tolerance", 0.45)))
         if cfg.get("jump_cuts", True):
             ranges = tighten_ranges(tx["segments"], ranges,
-                                    max_gap=float(cfg.get("jump_cut_max_gap", 0.6)))
+                                    max_gap=float(cfg.get("jump_cut_max_gap", 0.6)),
+                                    fillers=(set(cfg.get("filler_words", [])) or FILLERS)
+                                    if cfg.get("remove_fillers", True) else None)
         raw = work / f"raw-{name}"
         cut_ranges(ranges, raw, work, cfg)
         srt = work / f"{name}.srt"

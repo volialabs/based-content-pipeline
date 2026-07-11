@@ -20,7 +20,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from steps import ingest, transcribe, edit, energy
+from steps import ingest, transcribe, edit, energy, shots, vision
 
 ROOT = Path(__file__).resolve().parent
 
@@ -52,6 +52,13 @@ Editing rules (from retention research):
 - Each segment line shows [start-end|energy 0-1] — energy is real audio loudness
   relative to that clip. High-energy moments (shouts, laughter, excitement) make
   the best cold opens and payoffs. Do not open on a low-energy moment.
+- Some segments carry |v: a literal description of what's ON SCREEN at that moment
+  (people, expressions, action). Use it: a great line over a boring frame is a weak
+  cold open; a reaction face or crowd shot is a strong one even with a plain line.
+- REACTION BEATS listed under a clip are loud NON-SPEECH moments (laughter, cheers,
+  crowd hype) the transcript can't show. They make killer cold opens and payoff
+  endings — you may cut a segment that covers a reaction beat even though it has
+  no transcript line.
 - Re-hook every ~8 seconds: something must change (new speaker, new location,
   punch line, reveal) or viewers swipe.
 - NEVER end with an outro or goodbye — end on the payoff beat itself.
@@ -75,7 +82,12 @@ def build_footage_brief(tx: dict) -> str:
         lines.append(f"\n=== {short} ===")
         for s in segs:
             e = s.get("energy", 0)
-            lines.append(f"  [{s['start']:.1f}-{s['end']:.1f}|e{e:.2f}] {s['text']}")
+            v = f" |v: {s['visual']}" if s.get("visual") else ""
+            lines.append(f"  [{s['start']:.1f}-{s['end']:.1f}|e{e:.2f}] {s['text']}{v}")
+        beats = tx.get("reactions", {}).get(fname, [])
+        if beats:
+            lines.append("  REACTION BEATS (loud, non-speech): " + " ".join(
+                f"[{b['start']:.1f}-{b['end']:.1f} peak {b['peak']:.2f}]" for b in beats))
     return "\n".join(lines)
 
 
@@ -127,6 +139,8 @@ def main() -> None:
     tx = transcribe.run(media, outbox, cfg["transcribe"])  # cached if already done
     print("[director] listening: computing audio energy curves...")
     energy.annotate_segments(tx)
+    print("[director] looking: describing frames...")
+    vision.annotate_segments(tx, outbox, cfg.get("vision"))  # cached per day
     brief = build_footage_brief(tx)
     plan = ask_director(brief)
     # self-review pass (the video-use pattern): the director critiques and
@@ -153,9 +167,18 @@ def main() -> None:
         if not ranges:
             continue
         name = f"dshort-{i}-{sh.get('title','cut')[:24]}.mp4"
-        if cfg["edit"].get("jump_cuts", True):
+        ecfg = cfg["edit"]
+        if ecfg.get("shot_snap", True):
+            bounds = shots.load_cached(sorted({r["file"] for r in ranges}),
+                                       outbox / "shot_bounds.json",
+                                       float(ecfg.get("scene_threshold", 0.30)))
+            ranges = shots.snap_ranges(ranges, bounds,
+                                       tol=float(ecfg.get("shot_snap_tolerance", 0.45)))
+        if ecfg.get("jump_cuts", True):
             ranges = edit.tighten_ranges(tx["segments"], ranges,
-                                         max_gap=float(cfg["edit"].get("jump_cut_max_gap", 0.6)))
+                                         max_gap=float(ecfg.get("jump_cut_max_gap", 0.6)),
+                                         fillers=(set(ecfg.get("filler_words", [])) or edit.FILLERS)
+                                         if ecfg.get("remove_fillers", True) else None)
         raw = work / f"raw-{name}"
         edit.cut_ranges(ranges, raw, work, cfg["edit"])
         srt = work / f"{name}.srt"

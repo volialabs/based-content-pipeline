@@ -23,11 +23,13 @@ Status: ✅ shipped · 🔨 building · ⬜ queued · 🔬 needs validation · �
 - ✅ Finishing grade — hqdn3d + eq contrast/sat + unsharp; compressed phone footage reads "produced" (CRAFT §5)
 - ✅ Re-hook-every-8s + never-end-on-outro rules in director prompt (CREATORS §2)
 
-## Wave 2 — the director gets eyes and reactions
-- ⬜ YAMNet audio events: laughter/cheer/applause beats fed to the director (TECH #5 — street content lives on reactions the transcript can't see)
-- ⬜ Gemini Flash-Lite low-res vision pass (~$0.02-0.11 per day of footage): 1 frame per segment described to the director (TECH #6)
-- ⬜ Filler-word removal ("um", "like") via word timestamps (TECH #3)
-- ⬜ Shot-boundary snapping (PySceneDetect AdaptiveDetector) so cuts never land mid-pan (TECH #4)
+## Wave 2 — the director gets eyes and reactions (shipped 2026-07-11, with substitutions)
+- ✅ Reaction beats (proxy for YAMNet): loud non-speech stretches (energy ≥0.72, <30% word overlap) flagged per clip in the brief — laughter/cheer/crowd the transcript can't see. RMS can't tell laughter from a truck; YAMNet stays queued below.
+- ✅ Vision pass — via `claude` CLI, not Gemini: 1 frame per segment (energy-ranked, cap 60), tiled into numbered contact sheets, described in one call, cached per day. No GEMINI_API_KEY exists on this machine and the director already requires claude. Swap vision.ask() if a key lands.
+- ✅ Filler-word removal via word timestamps: fillers ≥0.15s get cut at a 0.2s hole threshold (vs 0.6s for plain silence); sub-0.15s "uh"s stay — the jump costs more than the filler.
+- ✅ Shot-boundary snapping — via ffmpeg scene score, not PySceneDetect: zero new deps (same call as the librosa→ffmpeg+numpy decision). Cut edges snap to boundaries within 0.45s; cached per file by mtime. Verified on day1: hard cuts found (clip003), continuous handheld clips correctly return none.
+- ⬜ YAMNet audio events (real laughter/cheer/applause classification) — still queued; the reaction-beat proxy above must prove insufficient on real footage before this earns a TensorFlow dependency.
+- ⬜ PySceneDetect AdaptiveDetector — only if ffmpeg scene score visibly misses boundaries on slow pans in real cuts.
 
 ## Wave 3 — craft moves (all ffmpeg-native, CRAFT §7)
 - ⬜ J/L cuts: audio leads video by 2-6 frames on segment joins

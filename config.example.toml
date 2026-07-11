@@ -35,6 +35,14 @@ jump_cuts = true            # remove dead air inside segments (gaps > jump_cut_m
 jump_cut_max_gap = 0.6
 punch_in = true             # alternate subtle zoom between cuts so the frame never sits still
 punch_in_zoom = 1.12
+remove_fillers = true      # cut 'um'/'uh' via word timestamps (override list: filler_words = [...])
+shot_snap = true           # snap cut edges to ffmpeg scene-change boundaries (no mid-pan cuts)
+shot_snap_tolerance = 0.45 # max seconds an edge may move to reach a boundary
+scene_threshold = 0.30     # ffmpeg scene score that counts as a shot change
+
+[vision]
+enabled = true             # director sees 1 frame per segment, described via the claude CLI
+max_segments = 60          # highest-energy segments get eyes first (cost/time cap)
 grade = true               # denoise + contrast/saturation + sharpen finishing pass
 
 [thumbnail]
