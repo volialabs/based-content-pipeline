@@ -169,25 +169,45 @@ def video_width(src: Path) -> int:
         return 1280
 
 
+def hook_png(text: str, work: Path, width: int, tag: str) -> Path:
+    """Bold hook text card for the top of the frame (first ~4s)."""
+    from PIL import Image, ImageDraw
+    from steps.thumbnail import font
+    f = font(max(width // 11, 44))
+    img = Image.new("RGBA", (width, max(width // 4, 200)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    text = text.upper()
+    while d.textbbox((0, 0), text, font=f)[2] > width - 80:
+        f = font(int(f.size * 0.85))
+    box = d.textbbox((0, 0), text, font=f)
+    tw, th = box[2] - box[0], box[3] - box[1]
+    x, y = (width - tw) // 2, (img.height - th) // 2
+    d.rounded_rectangle([x - 22, y - 16, x + tw + 22, y + th + 22], radius=14,
+                        fill=(0, 0, 0, 200))
+    d.text((x, y), text, font=f, fill=(51, 211, 137, 255),
+           stroke_width=3, stroke_fill=(0, 0, 0, 255))
+    p = work / f"hook-{tag}.png"
+    img.save(p)
+    return p
+
+
 def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
                  dst: Path, cfg: dict, vertical: bool = False,
-                 work: Path | None = None, kinetic_words: list[dict] | None = None) -> None:
+                 work: Path | None = None, kinetic_words: list[dict] | None = None,
+                 hook_overlay: str = "") -> None:
     vf = []
     if vertical:
         vf.append("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920")
-    extra_inputs, overlay_chain = [], ""
+    workdir = work or dst.parent
+    w = 1080 if vertical else video_width(src)
+    cap_y = "main_h*0.58" if vertical else "main_h-overlay_h-24"  # vertical: center safe zone
+
+    # collect every timed overlay as (png, start, end, y_expr), then build ONE chain
+    overlays: list[tuple[Path, float, float, str]] = []
     if kinetic_words and cfg.get("burn_captions", True):
-        w = 1080 if vertical else video_width(src)
-        strips = kinetic_caption_pngs(kinetic_words, work or dst.parent, w, dst.stem,
-                                      cfg.get("kinetic_chunk_words", 3))
-        y = "main_h*0.58" if vertical else "main_h-overlay_h-24"
-        prev = "vbase"
-        for k, (png, a2, b2) in enumerate(strips):
-            extra_inputs += ["-i", str(png)]
-            nxt = f"v{k}" if k < len(strips) - 1 else "v"
-            overlay_chain += (f";[{prev}][{k + 1}:v]overlay=(main_w-overlay_w)/2:{y}"
-                              f":enable='between(t,{a2:.2f},{b2:.2f})'[{nxt}]")
-            prev = nxt
+        for png, a2, b2 in kinetic_caption_pngs(kinetic_words, workdir, w, dst.stem,
+                                                cfg.get("kinetic_chunk_words", 3)):
+            overlays.append((png, a2, b2, cap_y))
     elif srt and cfg.get("burn_captions", True):
         if has_filter("subtitles"):
             style = "FontName=Arial,FontSize=11,Bold=1,OutlineColour=&H80000000,BorderStyle=3"
@@ -195,16 +215,19 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
                 style += ",Alignment=5"  # mid-center for vertical — safe-zone research
             vf.append(f"subtitles=filename='{srt}':force_style='{style}'")
         else:
-            w = 1080 if vertical else video_width(src)
-            strips = caption_pngs(srt, work or srt.parent, w, vertical)
-            y = "main_h*0.58" if vertical else "main_h-overlay_h-24"  # vertical: center-zone, clear of platform UI (docs/RESEARCH.md safe box)
-            prev = "vbase"
-            for k, (png, a, b) in enumerate(strips):
-                extra_inputs += ["-i", str(png)]
-                nxt = f"v{k}" if k < len(strips) - 1 else "v"
-                overlay_chain += (f";[{prev}][{k + 1}:v]overlay=(main_w-overlay_w)/2:{y}"
-                                  f":enable='between(t,{a:.2f},{b:.2f})'[{nxt}]")
-                prev = nxt
+            for png, a, b in caption_pngs(srt, workdir, w, vertical):
+                overlays.append((png, a, b, cap_y))
+    if hook_overlay:
+        overlays.append((hook_png(hook_overlay, workdir, w, dst.stem), 0.0, 4.0, "main_h*0.12"))
+
+    extra_inputs, overlay_chain = [], ""
+    prev = "vbase"
+    for k, (png, a, b, y) in enumerate(overlays):
+        extra_inputs += ["-i", str(png)]
+        nxt = f"v{k}" if k < len(overlays) - 1 else "v"
+        overlay_chain += (f";[{prev}][{k + 1}:v]overlay=(main_w-overlay_w)/2:{y}"
+                          f":enable='between(t,{a:.2f},{b:.2f})'[{nxt}]")
+        prev = nxt
     args = ["-i", str(src)] + extra_inputs
     filters = []
     base_label = "[vbase]" if overlay_chain else "[v]"
