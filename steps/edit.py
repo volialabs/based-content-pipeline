@@ -21,12 +21,59 @@ def ff(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed ({r.returncode}) on {args[-1]}:\n{r.stderr[-2000:]}")
 
 
-def cut_ranges(ranges: list[dict], dst: Path, work: Path) -> None:
+def tighten_ranges(segments: list[dict], ranges: list[dict],
+                   max_gap: float = 0.6, pad: float = 0.12) -> list[dict]:
+    """Jump-cut silence WITHIN ranges: any gap between spoken words longer than
+    max_gap gets cut out. This is the 'remove every pause' style that makes
+    edits feel produced instead of raw."""
+    out = []
+    for r in ranges:
+        words = [w for seg in segments if seg["file"] == r["file"]
+                 for w in seg.get("words", [])
+                 if w["start"] >= r["start"] - 0.2 and w["end"] <= r["end"] + 0.2]
+        if not words:
+            out.append(dict(r))
+            continue
+        words.sort(key=lambda w: w["start"])
+        cur = {"file": r["file"], "start": max(r["start"], words[0]["start"] - pad),
+               "end": words[0]["end"] + pad}
+        for w in words[1:]:
+            if w["start"] - cur["end"] > max_gap:
+                out.append(cur)
+                cur = {"file": r["file"], "start": w["start"] - pad, "end": w["end"] + pad}
+            else:
+                cur["end"] = w["end"] + pad
+        cur["end"] = min(cur["end"], r["end"] + 0.2)
+        out.append(cur)
+    return [r2 for r2 in out if r2["end"] - r2["start"] > 0.25]
+
+
+def video_dims(src: str) -> tuple[int, int]:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                          "-show_entries", "stream=width,height", "-of", "csv=p=0", str(src)],
+                         capture_output=True, text=True)
+    try:
+        w, h = out.stdout.strip().splitlines()[0].split(",")[:2]
+        return int(w), int(h)
+    except (ValueError, IndexError):
+        return 1280, 720
+
+
+def cut_ranges(ranges: list[dict], dst: Path, work: Path, cfg: dict | None = None) -> None:
     """Cut each range losslessly-ish, then concat with re-encode for clean joins."""
     parts = []
+    punch = (cfg or {}).get("punch_in", True)
+    zoom = float((cfg or {}).get("punch_in_zoom", 1.12))
+    dims_cache: dict[str, tuple[int, int]] = {}
     for i, r in enumerate(ranges):
         part = work / f"part{len(parts):03}.mp4"
+        vfargs = []
+        if punch and i % 2 == 1:  # every other cut punches in — the frame never sits still
+            fw, fh = dims_cache.setdefault(r["file"], video_dims(r["file"]))
+            cw, ch = int(fw / zoom) // 2 * 2, int(fh / zoom) // 2 * 2
+            vfargs = ["-vf", f"crop={cw}:{ch},scale={fw}:{fh}"]
         ff(["-ss", f"{r['start']:.2f}", "-to", f"{r['end']:.2f}", "-i", r["file"],
+            *vfargs,
             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-c:a", "aac", "-b:a", "192k", str(part)])
@@ -269,8 +316,11 @@ def run(media: dict, tx: dict, plan: dict, outbox: Path, cfg: dict) -> dict:
     outputs = []
 
     def render(ranges, name, folder=outbox, vertical=False, kinetic=False):
+        if cfg.get("jump_cuts", True):
+            ranges = tighten_ranges(tx["segments"], ranges,
+                                    max_gap=float(cfg.get("jump_cut_max_gap", 0.6)))
         raw = work / f"raw-{name}"
-        cut_ranges(ranges, raw, work)
+        cut_ranges(ranges, raw, work, cfg)
         srt = work / f"{name}.srt"
         has_srt = srt_for_ranges(tx["segments"], ranges, srt)
         kwords = words_for_ranges(tx["segments"], ranges) if kinetic else None

@@ -31,6 +31,10 @@ kinetic_captions = true    # word-by-word highlighted captions on shorts (resear
 kinetic_chunk_words = 3
 music_db_under_speech = -18   # research floor -15 / ceiling -25 (docs/RESEARCH.md)
 hook_cold_open = true      # daily cut opens with the strongest 8s before going chronological
+jump_cuts = true            # remove dead air inside segments (gaps > jump_cut_max_gap get cut)
+jump_cut_max_gap = 0.6
+punch_in = true             # alternate subtle zoom between cuts so the frame never sits still
+punch_in_zoom = 1.12
 
 [thumbnail]
 title = "ONBOARDING THE WORLD"

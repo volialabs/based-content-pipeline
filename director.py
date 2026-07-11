@@ -117,8 +117,11 @@ def main() -> None:
         if not ranges:
             continue
         name = f"dshort-{i}-{sh.get('title','cut')[:24]}.mp4"
+        if cfg["edit"].get("jump_cuts", True):
+            ranges = edit.tighten_ranges(tx["segments"], ranges,
+                                         max_gap=float(cfg["edit"].get("jump_cut_max_gap", 0.6)))
         raw = work / f"raw-{name}"
-        edit.cut_ranges(ranges, raw, work)
+        edit.cut_ranges(ranges, raw, work, cfg["edit"])
         srt = work / f"{name}.srt"
         has_srt = edit.srt_for_ranges(tx["segments"], ranges, srt)
         kwords = edit.words_for_ranges(tx["segments"], ranges)
