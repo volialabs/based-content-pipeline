@@ -121,12 +121,12 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
         if has_filter("subtitles"):
             style = "FontName=Arial,FontSize=11,Bold=1,OutlineColour=&H80000000,BorderStyle=3"
             if vertical:
-                style += ",Alignment=2,MarginV=64"
+                style += ",Alignment=5"  # mid-center for vertical — safe-zone research
             vf.append(f"subtitles=filename='{srt}':force_style='{style}'")
         else:
             w = 1080 if vertical else video_width(src)
             strips = caption_pngs(srt, work or srt.parent, w, vertical)
-            y = "main_h-overlay_h-64" if vertical else "main_h-overlay_h-24"
+            y = "main_h*0.58" if vertical else "main_h-overlay_h-24"  # vertical: center-zone, clear of platform UI (docs/RESEARCH.md safe box)
             prev = "vbase"
             for k, (png, a, b) in enumerate(strips):
                 extra_inputs += ["-i", str(png)]
@@ -144,7 +144,7 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
     music_input_idx = 1 + len(extra_inputs) // 2
     if music:
         bed = random.choice(music)["path"]
-        db = cfg.get("music_db_under_speech", -16)
+        db = cfg.get("music_db_under_speech", -18)
         args += ["-stream_loop", "-1", "-i", bed]
         filters.append(
             f"[{music_input_idx}:a]volume={db}dB[m];"

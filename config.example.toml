@@ -18,8 +18,8 @@ keywords = [
   "based", "no way", "let's go", "oh my", "free", "real",
 ]
 shorts_per_hour = 12       # 1h of footage -> ~12 short clips
-short_seconds_min = 22
-short_seconds_max = 38
+short_seconds_min = 21
+short_seconds_max = 35   # research: ~28s sweet spot, <=30 for X/Reels (docs/RESEARCH.md)
 mid_cuts = 2               # 2-3 medium videos per day
 mid_cut_minutes = 5
 max_cut_minutes = 18       # the single long daily cut
@@ -27,7 +27,7 @@ max_cut_minutes = 18       # the single long daily cut
 [edit]
 vertical = true            # also render 9:16 versions of shorts
 burn_captions = true
-music_db_under_speech = -16   # music bed level relative to speech (ducked)
+music_db_under_speech = -18   # research floor -15 / ceiling -25 (docs/RESEARCH.md)
 hook_cold_open = true      # daily cut opens with the strongest 8s before going chronological
 
 [thumbnail]
