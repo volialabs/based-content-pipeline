@@ -19,12 +19,14 @@ def run(media: dict, outbox: Path, cfg: dict) -> dict:
                 ["whisper", str(src), "--model", cfg.get("model", "small"),
                  "--language", cfg.get("language", "en"),
                  "--output_format", "json", "--output_dir", str(tx_dir),
-                 "--verbose", "False"],
+                 "--word_timestamps", "True", "--verbose", "False"],
                 check=True, capture_output=True, text=True)
         with open(out_json) as f:
             data = json.load(f)
         segs = [{"file": str(src), "start": s["start"], "end": s["end"],
-                 "text": s["text"].strip(), "shot_at": entry["shot_at"]}
+                 "text": s["text"].strip(), "shot_at": entry["shot_at"],
+                 "words": [{"word": w["word"].strip(), "start": w["start"], "end": w["end"]}
+                           for w in s.get("words", [])]}
                 for s in data.get("segments", []) if s["text"].strip()]
         per_file[str(src)] = segs
         all_segments.extend(segs)

@@ -100,6 +100,62 @@ def caption_pngs(srt: Path, work: Path, width: int, vertical: bool) -> list[tupl
     return strips
 
 
+def words_for_ranges(segments: list[dict], ranges: list[dict]) -> list[dict]:
+    """Word timestamps re-timed onto the output's timeline."""
+    out, t = [], 0.0
+    for r in ranges:
+        for seg in segments:
+            if seg["file"] != r["file"]:
+                continue
+            for w in seg.get("words", []):
+                if w["start"] >= r["start"] - 0.2 and w["end"] <= r["end"] + 0.2:
+                    out.append({"word": w["word"],
+                                "start": t + max(w["start"] - r["start"], 0),
+                                "end": t + min(w["end"] - r["start"], r["end"] - r["start"])})
+        t += r["end"] - r["start"]
+    return out
+
+
+def kinetic_caption_pngs(words: list[dict], work: Path, width: int, tag: str,
+                         chunk_size: int = 3) -> list[tuple[Path, float, float]]:
+    """Word-by-word 'kinetic' captions (research: +15-25% watch time): 2-4 word
+    all-caps chunks, active word highlighted in brand green. One PNG per word,
+    shown for that word's duration."""
+    from PIL import Image, ImageDraw
+    from steps.thumbnail import font
+    HI, WHITE = (51, 211, 137, 255), (255, 255, 255, 255)  # BASED green highlight
+    strips = []
+    chunks = [words[i:i + chunk_size] for i in range(0, len(words), chunk_size)]
+    n = 0
+    for chunk in chunks:
+        texts = [w["word"].upper() for w in chunk]
+        for k, w in enumerate(chunk):
+            f = font(max(width // 12, 40))
+            img = Image.new("RGBA", (width, max(width // 5, 160)), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            line = " ".join(texts)
+            while d.textbbox((0, 0), line, font=f)[2] > width - 60:
+                f = font(int(f.size * 0.85))
+            box = d.textbbox((0, 0), line, font=f)
+            tw, th = box[2] - box[0], box[3] - box[1]
+            x0, y0 = (width - tw) // 2, (img.height - th) // 2
+            d.rounded_rectangle([x0 - 18, y0 - 14, x0 + tw + 18, y0 + th + 18],
+                                radius=12, fill=(0, 0, 0, 185))
+            x = x0
+            for j, t in enumerate(texts):
+                d.text((x, y0), t, font=f, fill=HI if j == k else WHITE,
+                       stroke_width=2, stroke_fill=(0, 0, 0, 255))
+                x += d.textbbox((0, 0), t + " ", font=f)[2]
+            p = work / f"kin{n:03}-{tag}.png"
+            img.save(p)
+            end = chunk[k + 1]["start"] if k + 1 < len(chunk) else w["end"]
+            strips.append((p, w["start"], max(end, w["start"] + 0.15)))
+            n += 1
+            if n >= 180:  # keep the ffmpeg input list sane
+                return strips
+    return strips
+
+
 def video_width(src: Path) -> int:
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                           "-show_entries", "stream=width", "-of", "csv=p=0", str(src)],
@@ -112,12 +168,24 @@ def video_width(src: Path) -> int:
 
 def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
                  dst: Path, cfg: dict, vertical: bool = False,
-                 work: Path | None = None) -> None:
+                 work: Path | None = None, kinetic_words: list[dict] | None = None) -> None:
     vf = []
     if vertical:
         vf.append("crop=ih*9/16:ih,scale=1080:1920")
     extra_inputs, overlay_chain = [], ""
-    if srt and cfg.get("burn_captions", True):
+    if kinetic_words and cfg.get("burn_captions", True):
+        w = 1080 if vertical else video_width(src)
+        strips = kinetic_caption_pngs(kinetic_words, work or dst.parent, w, dst.stem,
+                                      cfg.get("kinetic_chunk_words", 3))
+        y = "main_h*0.58" if vertical else "main_h-overlay_h-24"
+        prev = "vbase"
+        for k, (png, a2, b2) in enumerate(strips):
+            extra_inputs += ["-i", str(png)]
+            nxt = f"v{k}" if k < len(strips) - 1 else "v"
+            overlay_chain += (f";[{prev}][{k + 1}:v]overlay=(main_w-overlay_w)/2:{y}"
+                              f":enable='between(t,{a2:.2f},{b2:.2f})'[{nxt}]")
+            prev = nxt
+    elif srt and cfg.get("burn_captions", True):
         if has_filter("subtitles"):
             style = "FontName=Arial,FontSize=11,Bold=1,OutlineColour=&H80000000,BorderStyle=3"
             if vertical:
@@ -173,13 +241,15 @@ def run(media: dict, tx: dict, plan: dict, outbox: Path, cfg: dict) -> dict:
     music = media["music"]
     outputs = []
 
-    def render(ranges, name, folder=outbox, vertical=False):
+    def render(ranges, name, folder=outbox, vertical=False, kinetic=False):
         raw = work / f"raw-{name}"
         cut_ranges(ranges, raw, work)
         srt = work / f"{name}.srt"
         has_srt = srt_for_ranges(tx["segments"], ranges, srt)
+        kwords = words_for_ranges(tx["segments"], ranges) if kinetic else None
         final = folder / name
-        burn_and_bed(raw, srt if has_srt else None, music, final, cfg, vertical, work)
+        burn_and_bed(raw, srt if has_srt else None, music, final, cfg, vertical, work,
+                     kinetic_words=kwords or None)
         outputs.append(str(final.relative_to(outbox)))
 
     # daily cut: hook cold-open, then chronological
@@ -195,9 +265,10 @@ def run(media: dict, tx: dict, plan: dict, outbox: Path, cfg: dict) -> dict:
 
     for i, sh in enumerate(plan["shorts"], 1):
         r = [{"file": sh["file"], "start": sh["start"], "end": sh["end"]}]
-        render(r, f"short-{i}.mp4", shorts_dir)
+        kin = cfg.get("kinetic_captions", True)
+        render(r, f"short-{i}.mp4", shorts_dir, kinetic=kin)
         if cfg.get("vertical", True):
-            render(r, f"short-{i}-vertical.mp4", shorts_dir, vertical=True)
+            render(r, f"short-{i}-vertical.mp4", shorts_dir, vertical=True, kinetic=kin)
 
     (outbox / "ffmpeg_commands.log").write_text("\n\n".join(COMMANDS_LOG))
     for p in work.iterdir():
