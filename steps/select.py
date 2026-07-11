@@ -8,14 +8,47 @@ chronological order behind a cold-open hook, becomes the daily cut.
 import math
 
 
-def score_segment(seg: dict, keywords: list[str]) -> float:
+import json
+from pathlib import Path
+
+MODEL_PATH = Path(__file__).resolve().parent.parent / "ml" / "selector_model.json"
+_MODEL = None
+def _load_model():
+    global _MODEL
+    if _MODEL is None:
+        _MODEL = json.loads(MODEL_PATH.read_text()) if MODEL_PATH.exists() else False
+    return _MODEL
+
+
+def features(seg: dict, keywords: list[str], pos_in_day: float) -> dict:
+    """The learnable representation of a moment. Every candidate — selected or
+    not — gets logged with these, so ratings later become training data."""
     text = seg["text"].lower()
     dur = max(seg["end"] - seg["start"], 0.5)
-    wps = len(text.split()) / dur                      # speech density
-    s = min(wps / 3.0, 1.5)                            # cap so fast talkers don't dominate
-    s += sum(1.0 for k in keywords if k.lower() in text)
-    s += 0.5 * (text.count("!") + text.count("?"))
-    return s
+    wps = len(text.split()) / dur
+    return {
+        "wps_capped": min(wps / 3.0, 1.5),
+        "kw_hits": float(sum(1.0 for k in keywords if k.lower() in text)),
+        "punct": float(text.count("!") + text.count("?")),
+        "dur_s": round(dur, 2),
+        "pos_in_day": round(pos_in_day, 3),
+    }
+
+
+FEATURE_ORDER = ["wps_capped", "kw_hits", "punct", "dur_s", "pos_in_day"]
+
+
+def score_segment(seg: dict, keywords: list[str], pos_in_day: float = 0.5) -> float:
+    """Heuristic score — or the learned model's score once ml/selector_model.json
+    exists (train_selector.py only writes it if it beats this heuristic on
+    held-out days)."""
+    f = features(seg, keywords, pos_in_day)
+    m = _load_model()
+    if m:
+        import math
+        z = m["bias"] + sum(w * f[k] for w, k in zip(m["weights"], m["features"]))
+        return 1.0 / (1.0 + math.exp(-z))
+    return f["wps_capped"] + f["kw_hits"] + 0.5 * f["punct"]
 
 
 def expand_window(segs: list[dict], i: int, lo: float, hi: float) -> tuple[int, int, float]:
@@ -42,8 +75,9 @@ def run(media: dict, tx: dict, cfg: dict) -> dict:
         return {"shorts": [], "mids": [], "daily": [], "hook": None,
                 "report": {"note": "no speech found"}}
     keywords = cfg.get("keywords", [])
+    npos = max(len(segs) - 1, 1)
     scored = sorted(range(len(segs)),
-                    key=lambda i: score_segment(segs[i], keywords), reverse=True)
+                    key=lambda i: score_segment(segs[i], keywords, i / npos), reverse=True)
 
     footage_hours = max(sum(v["duration"] for v in media["videos"] + media["voice_audio"]) / 3600, 0.1)
     want_shorts = max(1, math.ceil(cfg.get("shorts_per_hour", 12) * footage_hours))
@@ -96,7 +130,20 @@ def run(media: dict, tx: dict, cfg: dict) -> dict:
         daily.append(r)
         total += r["end"] - r["start"]
 
+    # log EVERY candidate (selected or not) — this is the training data the
+    # learned selector needs. Negatives matter as much as positives.
+    candidates = []
+    for i, seg in enumerate(segs):
+        candidates.append({
+            "file": Path(seg["file"]).name, "start": round(seg["start"], 1),
+            "end": round(seg["end"], 1), "text": seg["text"][:120],
+            **features(seg, keywords, i / npos),
+            "heuristic_score": round(score_segment(seg, keywords, i / npos), 3),
+            "selected": i in used,
+        })
+
     return {"shorts": shorts, "mids": mids, "daily": daily, "hook": hook,
+            "candidates": candidates,
             "report": {"footage_hours": round(footage_hours, 2),
                        "shorts_planned": len(shorts), "mid_cuts": len(mids),
                        "daily_cut_minutes": round(total / 60, 1),

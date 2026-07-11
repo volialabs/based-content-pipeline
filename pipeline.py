@@ -75,6 +75,9 @@ def main() -> None:
 
     with open(outbox / "plan.json", "w") as f:
         json.dump(plan["report"], f, indent=2)
+    with open(outbox / "candidates.jsonl", "w") as f:
+        for c in plan.get("candidates", []):
+            f.write(json.dumps({"day": day.name, **c}) + "\n")
     if args.dry_run:
         print(f"dry run — cut plan written to {outbox / 'plan.json'}")
         return
