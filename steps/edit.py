@@ -16,7 +16,9 @@ MUSIC_USED = {}
 def ff(args: list[str]) -> None:
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + args
     COMMANDS_LOG.append(" ".join(cmd))
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed ({r.returncode}) on {args[-1]}:\n{r.stderr[-2000:]}")
 
 
 def cut_ranges(ranges: list[dict], dst: Path, work: Path) -> None:
