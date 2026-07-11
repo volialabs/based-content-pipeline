@@ -174,7 +174,7 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
                  work: Path | None = None, kinetic_words: list[dict] | None = None) -> None:
     vf = []
     if vertical:
-        vf.append("crop=ih*9/16:ih,scale=1080:1920")
+        vf.append("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920")
     extra_inputs, overlay_chain = [], ""
     if kinetic_words and cfg.get("burn_captions", True):
         w = 1080 if vertical else video_width(src)
