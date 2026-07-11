@@ -66,6 +66,19 @@ def run(day: Path) -> dict:
         else:
             voice_audio.append(entry)
 
+    # global pool fallback: if the day folder has no music of its own, use
+    # the inbox-level music/ folder (drop tracks once, reuse every day)
+    if not music:
+        pool = day.parent / "music"
+        if pool.is_dir():
+            for p2 in sorted(pool.iterdir()):
+                if p2.suffix.lower() in AUDIO_EXT:
+                    info = probe(p2)
+                    if info:
+                        music.append({"path": str(p2),
+                                      "duration": float((info.get("format") or {}).get("duration") or 0),
+                                      "shot_at": p2.stat().st_mtime})
+
     videos.sort(key=lambda e: e["shot_at"])
     voice_audio.sort(key=lambda e: e["shot_at"])
     total_min = round(sum(v["duration"] for v in videos + voice_audio) / 60, 1)

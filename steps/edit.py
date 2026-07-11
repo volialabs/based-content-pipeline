@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 COMMANDS_LOG = []
+MUSIC_USED = {}
 
 
 def ff(args: list[str]) -> None:
@@ -212,6 +213,7 @@ def burn_and_bed(src: Path, srt: Path | None, music: list[dict],
     music_input_idx = 1 + len(extra_inputs) // 2
     if music:
         bed = random.choice(music)["path"]
+        MUSIC_USED[dst.name] = Path(bed).name
         db = cfg.get("music_db_under_speech", -18)
         args += ["-stream_loop", "-1", "-i", bed]
         filters.append(
@@ -275,7 +277,9 @@ def run(media: dict, tx: dict, plan: dict, outbox: Path, cfg: dict) -> dict:
         p.unlink()
     work.rmdir()
     return {"outputs": outputs, "report": {"rendered": len(outputs),
-                                           "music_bed": bool(music)}}
+                                           "music_bed": bool(music),
+                                           "music_used": dict(MUSIC_USED),
+                                           "attribution_note": "tracks named kevinmacleod--* are CC-BY 4.0 — include the attribution line from music_pool/LICENSES.txt in the video description" if any("kevinmacleod" in v for v in MUSIC_USED.values()) else ""}}
 
 
 def _ts(sec: float) -> str:
