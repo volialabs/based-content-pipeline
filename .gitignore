@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 examples/*
 !examples/.gitkeep
+
+# local tool state
+.claude-flow/
